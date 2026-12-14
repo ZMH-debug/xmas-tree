@@ -50,12 +50,23 @@
     box-shadow:0 18px 50px rgba(0,0,0,.45);
   }
   #wall.hide{display:none;}
-  #wall{position:relative;}
-  #btn-fold{position:absolute;top:7px;right:9px;background:none;border:0;box-shadow:none;
-            color:var(--dim);font-size:12px;font-weight:400;padding:2px 5px;cursor:pointer;letter-spacing:.06em;}
-  #btn-fold:hover{color:var(--ink);filter:none;}
-  #btn-unfold{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:none;}
-  #btn-unfold.show{display:inline-block;}
+  #wall{position:relative;padding-top:34px;}
+  #btn-fold{
+    position:absolute;top:9px;right:10px;display:inline-flex;align-items:center;gap:5px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(150,190,255,.20);border-radius:999px;
+    padding:3px 10px;font-size:11px;font-weight:500;color:var(--dim);letter-spacing:.08em;
+    box-shadow:none;cursor:pointer;transition:.16s;
+  }
+  #btn-fold .chev{font-size:9px;line-height:1;transform:translateY(-1px);opacity:.85;}
+  #btn-fold:hover{color:#fff;border-color:rgba(150,190,255,.45);background:rgba(255,255,255,.10);filter:none;}
+  #btn-unfold{
+    position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:none;
+    padding:9px 18px;font-size:13px;font-weight:500;border-radius:999px;letter-spacing:.06em;
+    background:rgba(12,20,38,.74);color:var(--ink);border:1px solid rgba(150,190,255,.28);
+    box-shadow:0 12px 34px rgba(0,0,0,.45);backdrop-filter:blur(10px);transition:.16s;
+  }
+  #btn-unfold.show{display:inline-flex;align-items:center;gap:6px;}
+  #btn-unfold:hover{border-color:rgba(120,200,255,.55);background:rgba(18,30,54,.88);filter:none;}
   .row{display:flex;gap:10px;align-items:center;}
   input,textarea{
     width:100%;border:1px solid rgba(150,190,255,.22);background:rgba(255,255,255,.05);
@@ -152,7 +163,7 @@
   </div>
 
   <div id="wall">
-    <button id="btn-fold" title="先把留言框收起来，看看树">收起 ▾</button>
+    <button id="btn-fold" title="先把留言框收起来，看看树">收起 <span class="chev">▾</span></button>
     <div class="row">
       <input id="nick" maxlength="16" placeholder="你的昵称（可以留空当匿名）">
     </div>
