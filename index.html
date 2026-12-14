@@ -50,6 +50,12 @@
     box-shadow:0 18px 50px rgba(0,0,0,.45);
   }
   #wall.hide{display:none;}
+  #wall{position:relative;}
+  #btn-fold{position:absolute;top:7px;right:9px;background:none;border:0;box-shadow:none;
+            color:var(--dim);font-size:12px;font-weight:400;padding:2px 5px;cursor:pointer;letter-spacing:.06em;}
+  #btn-fold:hover{color:var(--ink);filter:none;}
+  #btn-unfold{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:none;}
+  #btn-unfold.show{display:inline-block;}
   .row{display:flex;gap:10px;align-items:center;}
   input,textarea{
     width:100%;border:1px solid rgba(150,190,255,.22);background:rgba(255,255,255,.05);
@@ -146,6 +152,7 @@
   </div>
 
   <div id="wall">
+    <button id="btn-fold" title="先把留言框收起来，看看树">收起 ▾</button>
     <div class="row">
       <input id="nick" maxlength="16" placeholder="你的昵称（可以留空当匿名）">
     </div>
@@ -160,6 +167,7 @@
     </div>
     <div id="mine" hidden></div>
   </div>
+  <button id="btn-unfold">✍️ 写一句话</button>
 </div>
 
 <div id="treebar">
@@ -859,6 +867,7 @@ async function goReveal(){
   revealed = true;
   $("#countdown").style.display = "none";
   $("#wall").classList.add("hide");
+  $("#btn-unfold").classList.remove("show");
   $("#tagline").textContent = "圣诞快乐。这些话，都挂在树上了";
   bloom = 1;
 
@@ -881,6 +890,23 @@ async function goReveal(){
   };
   if(messages.length) step();
 }
+
+/* ============================================================
+   留言框可以临时收起来，好把树看全
+   ============================================================ */
+const WALL_KEY = "xmas_wall_folded_v1";
+function setWallHidden(hidden){
+  $("#wall").classList.toggle("hide", hidden);
+  $("#btn-unfold").classList.toggle("show", hidden);
+  try{ hidden ? localStorage.setItem(WALL_KEY,"1") : localStorage.removeItem(WALL_KEY); }catch(e){}
+  buildTree();
+}
+$("#btn-fold").addEventListener("click", ()=>setWallHidden(true));
+$("#btn-unfold").addEventListener("click", ()=>{
+  setWallHidden(false);
+  setTimeout(()=>$("#msg").focus(), 60);
+});
+try{ if(localStorage.getItem(WALL_KEY)==="1") setWallHidden(true); }catch(e){}
 
 /* ============================================================
    启动
