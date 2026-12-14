@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>圣诞留言树</title>
+<style>
+  :root{
+    --ink:#f4f7ff;
+    --dim:#9fb0d0;
+    --gold:#ffd98a;
+    --green:#2bd18b;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{
+    background:radial-gradient(120% 90% at 50% 0%,#12203c 0%,#0a1224 45%,#050810 100%);
+    color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    overflow:hidden;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #tree{position:fixed;inset:0;width:100%;height:100%;display:block;}
+  #snow{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none;opacity:.7;}
+
+  .stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
+         padding:max(18px,3vh) 18px 24px;pointer-events:none;}
+  .stage>*{pointer-events:auto;}
+
+  h1{
+    margin:0;font-size:clamp(20px,4.4vw,34px);letter-spacing:.18em;font-weight:600;
+    color:#fff;text-shadow:0 0 18px rgba(120,190,255,.55),0 0 42px rgba(60,120,255,.35);
+  }
+  .sub{margin:8px 0 0;font-size:13px;color:var(--dim);letter-spacing:.08em;}
+
+  /* 倒计时 */
+  #countdown{display:flex;gap:14px;margin-top:18px;}
+  .cd{min-width:64px;text-align:center;}
+  .cd b{display:block;font-size:clamp(22px,5vw,32px);font-variant-numeric:tabular-nums;
+        color:var(--gold);text-shadow:0 0 16px rgba(255,200,110,.45);}
+  .cd span{font-size:11px;color:var(--dim);letter-spacing:.14em;}
+
+  /* 留言表单 */
+  #wall{
+    margin-top:auto;width:min(520px,100%);
+    background:rgba(12,20,38,.72);border:1px solid rgba(150,190,255,.18);
+    border-radius:18px;padding:16px 16px 14px;backdrop-filter:blur(10px);
+    box-shadow:0 18px 50px rgba(0,0,0,.45);
+  }
+  #wall.hide{display:none;}
+  .row{display:flex;gap:10px;align-items:center;}
+  input,textarea{
+    width:100%;border:1px solid rgba(150,190,255,.22);background:rgba(255,255,255,.05);
+    color:var(--ink);border-radius:11px;padding:11px 12px;font:inherit;font-size:14px;
+    outline:none;resize:none;
+  }
+  input:focus,textarea:focus{border-color:rgba(120,200,255,.6);box-shadow:0 0 0 3px rgba(80,160,255,.12);}
+  textarea{height:78px;margin-top:10px;line-height:1.5;}
+  .foot{display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:12px;}
+  .hint{font-size:12px;color:var(--dim);}
+  button{
+    border:0;border-radius:11px;padding:11px 20px;font:inherit;font-size:14px;font-weight:600;
+    color:#04121a;background:linear-gradient(135deg,#7fe6c0,#4fb6ff);cursor:pointer;
+    box-shadow:0 8px 22px rgba(70,170,255,.28);white-space:nowrap;transition:transform .12s,filter .12s;
+  }
+  button:hover{filter:brightness(1.08);}
+  button:active{transform:translateY(1px);}
+  button:disabled{filter:grayscale(.5) brightness(.8);cursor:default;}
+
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);
+    background:rgba(20,32,56,.94);border:1px solid rgba(150,190,255,.28);
+    padding:11px 18px;border-radius:12px;font-size:13px;opacity:0;transition:.35s;
+    max-width:90vw;text-align:center;
+  }
+  #toast.on{opacity:1;transform:translate(-50%,0);}
+
+  /* 公布模式 */
+  #revealUI{position:fixed;left:0;right:0;top:0;bottom:0;pointer-events:none;}
+  .card{
+    position:absolute;left:50%;width:min(420px,86vw);
+    transform:translate(-50%,0) scale(.96);
+    padding:14px 18px;border-radius:16px;
+    background:linear-gradient(160deg,rgba(255,246,222,.96),rgba(255,232,190,.9));
+    color:#3a2a12;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.5) inset;
+    opacity:0;
+  }
+  .card .who{font-size:12px;letter-spacing:.06em;color:#8a6b2f;margin-bottom:6px;}
+  .card .body{font-size:15px;line-height:1.55;word-break:break-word;}
+  .card.new{animation:pop 4.6s cubic-bezier(.2,.7,.2,1) forwards;}
+  @keyframes pop{
+    0%{opacity:0;transform:translate(-50%,34px) scale(.94);}
+    12%{opacity:1;transform:translate(-50%,0) scale(1);}
+    76%{opacity:1;transform:translate(-50%,-26px) scale(1);}
+    100%{opacity:0;transform:translate(-50%,-70px) scale(.98);}
+  }
+  #counter{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);
+           font-size:12px;color:var(--dim);letter-spacing:.1em;}
+  @media (max-width:480px){
+    #countdown{gap:8px;} .cd{min-width:52px;}
+    .hint{font-size:11px;}
+  }
+</style>
+</head>
+<body>
+<canvas id="tree"></canvas>
+<canvas id="snow"></canvas>
+
+<div class="stage">
+  <h1>圣诞留言树</h1>
+  <p class="sub" id="tagline">把想说的话挂上去，它会在圣诞夜自己亮起来</p>
+
+  <div id="countdown">
+    <div class="cd"><b id="cd-d">--</b><span>天</span></div>
+    <div class="cd"><b id="cd-h">--</b><span>时</span></div>
+    <div class="cd"><b id="cd-m">--</b><span>分</span></div>
+    <div class="cd"><b id="cd-s">--</b><span>秒</span></div>
+  </div>
+
+  <div id="wall">
+    <div class="row">
+      <input id="nick" maxlength="16" placeholder="你的昵称（可以留空当匿名）">
+    </div>
+    <textarea id="msg" maxlength="200" placeholder="写一句想挂上去的话，200 字以内"></textarea>
+    <div class="foot">
+      <span class="hint" id="hint">现在谁都看不到，25 号零点一起放出来</span>
+      <button id="send">挂上去</button>
+    </div>
+  </div>
+</div>
+
+<div id="revealUI"></div>
+<div id="counter"></div>
+<div id="toast"></div>
+
+<script>
+/* ============================================================
+   配置：把下面两个空字符串填上就能上线
+   ============================================================ */
+const SUPA_URL = "";                       // 例:https://abcdefgh.supabase.co
+const SUPA_KEY = "";                       // 例:eyJhbGciOi...（anon public key）
+const REVEAL_AT = "2026-12-25T00:00:00+08:00";  // 公布时刻（北京时间）
+const GAP_MS = 2600;                       // 每条之间间隔多久飘出一条
+
+/* ============================================================
+   主题色 & 工具
+   ============================================================ */
+const GOLD = [255,214,140];
+const GREEN = [70,220,160];
+const ICE = [150,205,255];
+
+const revealTime = new Date(REVEAL_AT).getTime();
+const DEMO = !SUPA_URL || !SUPA_KEY;       // 没配账号时用本地假数据，方便预览
+const $ = s => document.querySelector(s);
+
+function toast(text, ms=2600){
+  const t = $("#toast");
+  t.textContent = text; t.classList.add("on");
+  clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("on"), ms);
+}
+const pad = n => String(n).padStart(2,"0");
+
+/* ============================================================
+   圣诞树：圆锥面上的螺旋粒子
+   ============================================================ */
+const treeCv = $("#tree"), tctx = treeCv.getContext("2d");
+const snowCv = $("#snow"), sctx = snowCv.getContext("2d");
+let W=0, H=0, DPR=1, treeCX=0, treeCY=0, treeH=0, treeR=0;
+
+const TURNS = 13;        // 螺旋圈数
+const POINTS = 900;      // 树上粒子数
+const points = [];
+const ornaments = [];
+const snow = [];
+
+function buildTree(){
+  points.length = 0; ornaments.length = 0;
+  treeH = Math.min(H*0.62, W*0.78);
+  treeR = treeH*0.36;
+  treeCX = W/2;
+  treeCY = H*0.94;        // 树底
+  const top = treeCY - treeH;
+
+  for(let i=0;i<POINTS;i++){
+    const t = i/POINTS;                 // 0 顶 → 1 底
+    const y = top + t*treeH;
+    const r = treeR * t;
+    const a = t*TURNS*Math.PI*2 + (i%3)*0.12;
+    // 稍微往锥体里收一点，做出厚度
+    const rr = r * (0.82 + 0.18*Math.random());
+    points.push({
+      x: treeCX + Math.cos(a)*rr,
+      y: y + (Math.random()-0.5)*6,
+      z: Math.sin(a),                 // -1 后 → 1 前，用来做前后明暗
+      r: 1.1 + Math.random()*1.5,
+      ph: Math.random()*6.28,
+      c: Math.random()<0.22 ? GOLD : (Math.random()<0.5?GREEN:ICE)
+    });
+  }
+
+  // 挂饰：大一点的亮点
+  for(let i=0;i<46;i++){
+    const t = 0.12 + Math.random()*0.85;
+    const y = top + t*treeH;
+    const r = treeR*t*0.95;
+    const a = Math.random()*Math.PI*2;
+    ornaments.push({
+      x: treeCX + Math.cos(a)*r,
+      y: y,
+      z: Math.sin(a),
+      r: 2.6 + Math.random()*2.2,
+      ph: Math.random()*6.28,
+      c: Math.random()<0.6?GOLD:[255,120,150]
+    });
+  }
+
+  // 树顶星
+  points.push({star:true, x:treeCX, y:top-14, z:1, r:9, ph:0, c:GOLD});
+
+  // 树干
+  for(let i=0;i<26;i++){
+    points.push({trunk:true, x:treeCX+(Math.random()-0.5)*10, y:treeCY+i*1.6, z:Math.random()*2-1,
+                 r:2.2, ph:Math.random()*6.28, c:[120,95,70]});
+  }
+}
+
+function buildSnow(){
+  snow.length = 0;
+  const n = Math.round((W*H)/26000);
+  for(let i=0;i<n;i++){
+    snow.push({x:Math.random()*W, y:Math.random()*H,
+               r:0.6+Math.random()*1.7, v:8+Math.random()*26,
+               dx:(Math.random()-0.5)*10, a:0.25+Math.random()*0.55});
+  }
+}
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  for(const cv of [treeCv, snowCv]){
+    cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+    cv.style.width = W+"px"; cv.style.height = H+"px";
+    cv.getContext("2d").setTransform(DPR,0,0,DPR,0,0);
+  }
+  buildTree(); buildSnow();
+}
+window.addEventListener("resize", resize);
+
+/* 树的旋转与闪烁 */
+let spin = 0, last = 0, bloom = 0;   // bloom: 0 → 1 公布后整树亮起来
+
+function drawTree(now){
+  const dt = Math.min((now-last)/1000, 0.05); last = now;
+  spin += dt*0.16;
+
+  tctx.clearRect(0,0,W,H);
+
+  // 树底光晕
+  const g = tctx.createRadialGradient(treeCX, treeCY-treeH*0.35, 10, treeCX, treeCY-treeH*0.35, treeH*0.95);
+  g.addColorStop(0, `rgba(60,140,210,${0.10+0.10*bloom})`);
+  g.addColorStop(1, "rgba(8,14,28,0)");
+  tctx.fillStyle = g;
+  tctx.fillRect(0,0,W,H);
+
+  const all = points.concat(ornaments);
+  all.sort((p,q)=>p.z-q.z);         // 后面的先画
+
+  for(const p of all){
+    // 绕竖轴旋转：只改变 x 与 z
+    const ang = spin;
+    const dx0 = p.x - treeCX;
+    const x = treeCX + dx0*Math.cos(ang) + (p.z||0)*treeR*0.34*Math.sin(ang);
+    const z = (p.z||0)*Math.cos(ang) - (dx0/treeR)*Math.sin(ang);
+    const depth = (z+1)/2;                        // 0 后 → 1 前
+    const tw = 0.55 + 0.45*Math.sin(now*0.0022 + p.ph);
+    const alpha = (0.28 + depth*0.72) * tw * (0.75 + 0.45*bloom);
+    const rad = p.r * (0.7 + depth*0.6) * (1 + 0.35*bloom);
+
+    let c = p.c;
+    if(p.star){
+      tctx.save();
+      tctx.translate(x, p.y);
+      tctx.rotate(now*0.0004);
+      tctx.fillStyle = `rgba(255,225,150,${0.75+0.25*tw})`;
+      tctx.shadowColor = "rgba(255,210,120,.9)";
+      tctx.shadowBlur = 26 + 16*bloom;
+      starPath(tctx, 0, 0, 7+3*bloom, 3);
+      tctx.fill();
+      tctx.restore();
+      continue;
+    }
+
+    tctx.beginPath();
+    tctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+    if(p.r>2 || depth>0.7){ tctx.shadowColor = `rgba(${c[0]},${c[1]},${c[2]},.7)`; tctx.shadowBlur = 10+14*bloom; }
+    else tctx.shadowBlur = 0;
+    tctx.arc(x, p.y, rad, 0, 6.2832);
+    tctx.fill();
+  }
+  tctx.shadowBlur = 0;
+}
+
+function starPath(ctx, cx, cy, R, spikes){
+  ctx.beginPath();
+  for(let i=0;i<spikes*2;i++){
+    const r = i%2 ? R*0.45 : R;
+    const a = (Math.PI/spikes)*i - Math.PI/2;
+    const x = cx + Math.cos(a)*r, y = cy + Math.sin(a)*r;
+    i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+}
+
+let snowLast = 0;
+function drawSnow(now){
+  const dt = Math.min((now-snowLast)/1000, 0.05); snowLast = now;
+  sctx.clearRect(0,0,W,H);
+  for(const s of snow){
+    s.y += s.v*dt; s.x += s.dx*dt;
+    if(s.y > H+4){ s.y = -6; s.x = Math.random()*W; }
+    if(s.x < -6) s.x = W+6; if(s.x > W+6) s.x = -6;
+    sctx.beginPath();
+    sctx.fillStyle = `rgba(215,232,255,${s.a})`;
+    sctx.arc(s.x, s.y, s.r, 0, 6.2832);
+    sctx.fill();
+  }
+}
+
+function loop(now){
+  drawTree(now); drawSnow(now);
+  requestAnimationFrame(loop);
+}
+
+/* ============================================================
+   倒计时 / 状态
+   ============================================================ */
+let revealed = false, messages = [], revealsStarted = false;
+
+function tick(){
+  const left = revealTime - Date.now();
+  if(left > 0){
+    const d = Math.floor(left/86400000);
+    const h = Math.floor(left%86400000/3600000);
+    const m = Math.floor(left%3600000/60000);
+    const s = Math.floor(left%60000/1000);
+    $("#cd-d").textContent = d;
+    $("#cd-h").textContent = pad(h);
+    $("#cd-m").textContent = pad(m);
+    $("#cd-s").textContent = pad(s);
+  }else{
+    if(!revealed) goReveal();
+  }
+}
+
+/* ============================================================
+   提交留言
+   ============================================================ */
+async function submitMessage(nick, body){
+  if(DEMO){
+    const arr = JSON.parse(localStorage.getItem("xmas_msgs")||"[]");
+    arr.push({nickname:nick, body, created_at:new Date().toISOString()});
+    localStorage.setItem("xmas_msgs", JSON.stringify(arr));
+    return;
+  }
+  const res = await fetch(SUPA_URL + "/rest/v1/messages", {
+    method:"POST",
+    headers:{
+      "apikey": SUPA_KEY,
+      "Authorization": "Bearer " + SUPA_KEY,
+      "Content-Type": "application/json",
+      "Prefer": "return=minimal"
+    },
+    body: JSON.stringify({nickname: nick || null, body})
+  });
+  if(!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0,120));
+}
+
+$("#send").addEventListener("click", async ()=>{
+  const nick = $("#nick").value.trim().slice(0,16);
+  const body = $("#msg").value.trim();
+  if(body.length < 1){ toast("先写一句话吧"); return; }
+  const btn = $("#send");
+  btn.disabled = true; btn.textContent = "挂着…";
+  try{
+    await submitMessage(nick, body);
+    $("#msg").value = "";
+    toast("挂好了。到 25 号零点，它会自己亮出来 ✨", 3400);
+  }catch(e){
+    toast("没挂上：" + e.message, 5000);
+  }finally{
+    btn.disabled = false; btn.textContent = "挂上去";
+  }
+});
+
+/* ============================================================
+   公布
+   ============================================================ */
+async function loadMessages(){
+  if(DEMO){
+    const arr = JSON.parse(localStorage.getItem("xmas_msgs")||"[]");
+    return arr.concat(DEMO_SEED).map((m,i)=>({...m, _i:i}));
+  }
+  const res = await fetch(SUPA_URL + "/rest/v1/messages?select=nickname,body,created_at&order=created_at.asc", {
+    headers:{"apikey":SUPA_KEY, "Authorization":"Bearer "+SUPA_KEY}
+  });
+  if(!res.ok) throw new Error("读取失败 HTTP "+res.status);
+  const arr = await res.json();
+  return arr.map((m,i)=>({...m, _i:i}));
+}
+
+const DEMO_SEED = [
+  {nickname:"鲸鱼", body:"今年冬天有点冷，记得多喝热水。"},
+  {nickname:null, body:"希望明年能把那件事做完。"},
+  {nickname:"老朋友", body:"我们好久没见了，圣诞快乐。"}
+];
+
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+
+function floatCard(m, stack){
+  const el = document.createElement("div");
+  el.className = "card new";
+  el.innerHTML = `<div class="who">${m.nickname ? esc(m.nickname) : "匿名"}</div>
+                  <div class="body">${esc(m.body)}</div>`;
+  // 起点越靠后，飘得越靠下，避免重叠
+  const topPx = 12 + 8 + (stack % 5) * 9;   // vh
+  el.style.top = topPx + "vh";
+  el.style.animationDelay = (stack%5)*0.12 + "s";
+  $("#revealUI").appendChild(el);
+  setTimeout(()=>el.remove(), 6000);
+}
+
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function goReveal(){
+  revealed = true;
+  $("#countdown").style.display = "none";
+  $("#wall").classList.add("hide");
+  $("#tagline").textContent = "圣诞快乐。这些话，都挂在树上了";
+  bloom = 1;
+
+  try{ messages = shuffle(await loadMessages()); }
+  catch(e){ toast("读取留言失败：" + e.message, 6000); messages = []; }
+
+  $("#counter").textContent = messages.length ? `共 ${messages.length} 条留言` : "还没有人留言";
+
+  if(revealsStarted) return;
+  revealsStarted = true;
+  let i = 0, stack = 0;
+  const step = ()=>{
+    if(i >= messages.length){
+      setTimeout(()=>{ i=0; stack=0; step(); }, 9000);  // 循环播放
+      return;
+    }
+    floatCard(messages[i], stack);
+    i++; stack++;
+    setTimeout(step, GAP_MS);
+  };
+  if(messages.length) step();
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+resize();
+requestAnimationFrame(t=>{ last=t; snowLast=t; loop(t); });
+setInterval(tick, 200);
+tick();
+if(Date.now() >= revealTime) goReveal();
+</script>
+</body>
+</html>
