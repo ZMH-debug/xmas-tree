@@ -105,6 +105,24 @@
   }
   #counter{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);
            font-size:12px;color:var(--dim);letter-spacing:.1em;}
+
+  /* 每棵树一个网址 */
+  #treebar{position:fixed;right:14px;top:14px;display:flex;gap:8px;z-index:6;}
+  #treebar button{padding:8px 12px;font-size:12px;font-weight:500;border-radius:11px;
+    background:rgba(12,20,38,.66);color:var(--ink);border:1px solid rgba(150,190,255,.28);box-shadow:none;}
+  #share{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:var(--dim);}
+  #share[hidden]{display:none;}
+  #share button{padding:5px 10px;font-size:12px;border-radius:8px;box-shadow:none;font-weight:500;}
+  #invite{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(3,6,14,.62);}
+  #invite[hidden]{display:none;}
+  #invite .box{width:min(360px,88vw);background:rgba(16,26,48,.96);border:1px solid rgba(150,190,255,.25);
+    border-radius:16px;padding:18px 18px 16px;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+  #invite h3{margin:0 0 6px;font-size:16px;font-weight:600;letter-spacing:.06em;}
+  #invite p{margin:0 0 12px;font-size:12px;color:var(--dim);line-height:1.6;}
+  #invite input{text-transform:uppercase;letter-spacing:.18em;font-weight:600;font-size:15px;}
+  #invite .err{min-height:16px;font-size:12px;color:#ff9b9b;margin-top:8px;}
+  #invite .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:6px;}
+  #invite .btns button.ghost{background:rgba(255,255,255,.06);color:var(--ink);border:1px solid rgba(150,190,255,.22);box-shadow:none;}
   @media (max-width:480px){
     #countdown{gap:8px;} .cd{min-width:52px;}
     .hint{font-size:11px;}
@@ -118,6 +136,7 @@
 <div class="stage">
   <h1>圣诞留言树</h1>
   <p class="sub" id="tagline">把想说的话挂上去，它会在圣诞夜自己亮起来</p>
+  <p class="sub" id="treeline" hidden></p>
 
   <div id="countdown">
     <div class="cd"><b id="cd-d">--</b><span>天</span></div>
@@ -135,7 +154,29 @@
       <span class="hint" id="hint">名字先挂到树上，话要等 25 号零点才放出来</span>
       <button id="send">挂上去</button>
     </div>
+    <div id="share" hidden>
+      <span>这是你的树 · 把网址发给朋友，他们就能往树上挂话</span>
+      <button id="btn-copy">复制链接</button>
+    </div>
     <div id="mine" hidden></div>
+  </div>
+</div>
+
+<div id="treebar">
+  <button id="btn-own" hidden>🌲 回我的树</button>
+  <button id="btn-new">🌲 我也要一棵树</button>
+</div>
+
+<div id="invite" hidden>
+  <div class="box">
+    <h3>开一棵自己的树</h3>
+    <p>找认识的人要一个邀请码，输进来就能开树。开了之后把网址发给朋友，他们就能往上面挂话，不用注册。</p>
+    <input id="invite-code" maxlength="12" placeholder="输入邀请码，比如 07CBBF" autocomplete="off" autocapitalize="characters">
+    <div class="err" id="invite-err"></div>
+    <div class="btns">
+      <button class="ghost" id="invite-cancel">算了</button>
+      <button id="invite-go">开树</button>
+    </div>
   </div>
 </div>
 
@@ -169,6 +210,121 @@ function toast(text, ms=2600){
   clearTimeout(t._t); t._t = setTimeout(()=>t.classList.remove("on"), ms);
 }
 const pad = n => String(n).padStart(2,"0");
+
+/* ============================================================
+   每棵树一个网址：?t=随机码（开树要邀请码）
+   ============================================================ */
+const SLUG_RE = /^[a-z0-9]{6,12}$/;
+let TREE_SLUG = (new URLSearchParams(location.search).get("t") || "").trim().toLowerCase();
+if(!SLUG_RE.test(TREE_SLUG)) TREE_SLUG = "";
+let tree = null;           // 当前这棵树 {id, slug}；没有 ?t= 时是默认那棵（否否的树）
+let treeMissing = false;
+const OWN_KEY = "xmas_my_tree_v1";
+const ownSlug = () => localStorage.getItem(OWN_KEY) || "";
+const treeFilter = () => tree ? "tree_id=eq." + encodeURIComponent(tree.id) : "tree_id=is.null";
+
+async function fetchTree(slug){
+  const res = await fetch(SUPA_URL + "/rest/v1/trees?slug=eq." + encodeURIComponent(slug) + "&select=id,slug&limit=1", {
+    headers:{"apikey":SUPA_KEY, "Authorization":"Bearer "+SUPA_KEY}
+  });
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  const arr = await res.json();
+  return arr[0] || null;
+}
+
+function genSlug(){
+  const A = "abcdefghjkmnpqrstuvwxyz23456789";
+  const a = new Uint8Array(8);
+  (crypto || window.msCrypto).getRandomValues(a);
+  return Array.from(a, b => A[b % A.length]).join("");
+}
+
+// 邀请码换一棵树：数据库里的 create_tree() 会校验邀请码、扣次数、建树，一步到位
+async function createTree(code){
+  for(let i=0; i<4; i++){
+    const res = await fetch(SUPA_URL + "/rest/v1/rpc/create_tree", {
+      method:"POST",
+      headers:{"apikey":SUPA_KEY, "Authorization":"Bearer "+SUPA_KEY, "Content-Type":"application/json"},
+      body: JSON.stringify({p_code: code, p_slug: genSlug()})
+    });
+    if(!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0,100));
+    const r = await res.json();
+    if(r && r.ok){ localStorage.setItem(OWN_KEY, r.slug); return r.slug; }
+    if(r && r.error === "slug_taken") continue;
+    throw new Error((r && r.error) || "unknown");
+  }
+  throw new Error("slug_taken");
+}
+
+function updateTreeUI(){
+  const my = ownSlug();
+  const isMine = !!TREE_SLUG && TREE_SLUG === my;
+  const btnOwn = $("#btn-own"), btnNew = $("#btn-new"), share = $("#share"), tl = $("#treeline");
+  btnOwn.hidden = !(my && TREE_SLUG !== my);
+  btnNew.hidden = !!my;
+  share.hidden = !isMine;
+  if(treeMissing){
+    tl.hidden = false; tl.textContent = "没找到这棵树——网址抄错了，或者这棵树已经不在了";
+  }else if(isMine){
+    tl.hidden = false; tl.textContent = "这是你自己的树";
+  }else if(TREE_SLUG){
+    tl.hidden = false; tl.textContent = "这是一位朋友的树 · 挂一句话上去吧";
+  }else{
+    tl.hidden = true;
+  }
+}
+
+async function initTree(){
+  if(DEMO){ updateTreeUI(); return; }
+  if(!TREE_SLUG){ updateTreeUI(); return; }
+  try{ tree = await fetchTree(TREE_SLUG); }
+  catch(e){ console.warn("找树失败", e); tree = null; }
+  if(!tree){
+    treeMissing = true;
+    $("#wall").classList.add("hide");
+    $("#tagline").textContent = "这棵树没找到";
+  }
+  updateTreeUI();
+}
+
+const INVITE_ERR = {
+  invite_not_found: "没这个邀请码，再检查一下有没有抄错",
+  invite_used: "这个邀请码已经用掉了",
+  slug_taken: "手气不好，再点一次试试",
+  bad_slug: "出了点小差错，再试一次"
+};
+
+function openInvite(){
+  if(DEMO){ toast("本地预览没有数据库，开不了新树"); return; }
+  $("#invite-err").textContent = "";
+  $("#invite-code").value = "";
+  $("#invite").hidden = false;
+  setTimeout(()=>$("#invite-code").focus(), 30);
+}
+$("#btn-new").addEventListener("click", openInvite);
+$("#btn-own").addEventListener("click", ()=>{ location.href = "?t=" + ownSlug(); });
+$("#invite-cancel").addEventListener("click", ()=>{ $("#invite").hidden = true; });
+$("#invite-code").addEventListener("keydown", e=>{ if(e.key === "Enter") $("#invite-go").click(); });
+$("#invite-go").addEventListener("click", async ()=>{
+  const code = $("#invite-code").value.trim().toUpperCase();
+  if(!code){ $("#invite-err").textContent = "先输邀请码"; return; }
+  const btn = $("#invite-go");
+  btn.disabled = true; btn.textContent = "开树中…";
+  try{
+    const slug = await createTree(code);
+    sessionStorage.setItem("xmas_just_created", "1");
+    location.href = "?t=" + slug;
+  }catch(e){
+    const k = (e.message || "").trim();
+    $("#invite-err").textContent = INVITE_ERR[k] || ("没开成：" + k);
+    btn.disabled = false; btn.textContent = "开树";
+  }
+});
+$("#btn-copy").addEventListener("click", async ()=>{
+  const url = location.origin + location.pathname + "?t=" + TREE_SLUG;
+  try{ await navigator.clipboard.writeText(url); toast("链接复制好了，发给朋友吧 ✨", 2600); }
+  catch(e){ toast(url, 6000); }
+});
 
 /* ============================================================
    圣诞树：圆锥面上的螺旋粒子
@@ -514,6 +670,7 @@ function loop(now){
    倒计时 / 状态
    ============================================================ */
 let revealed = false, messages = [], revealsStarted = false;
+let ready = false;   // 树认出来了再开始公布，免得读到别人的留言
 
 function tick(){
   const left = revealTime - Date.now();
@@ -527,7 +684,7 @@ function tick(){
     $("#cd-m").textContent = pad(m);
     $("#cd-s").textContent = pad(s);
   }else{
-    if(!revealed) goReveal();
+    if(!revealed && ready) goReveal();
   }
 }
 
@@ -555,7 +712,7 @@ async function submitMessage(nick, body, token){
       "Content-Type": "application/json",
       "Prefer": "return=minimal"
     },
-    body: JSON.stringify({nickname: nick || null, body, del_token: token})
+    body: JSON.stringify({nickname: nick || null, body, del_token: token, tree_id: tree ? tree.id : null})
   });
   if(!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0,120));
 }
@@ -567,7 +724,7 @@ function saveMy(a){ localStorage.setItem(MINE_KEY, JSON.stringify(a)); }
 
 function renderMine(){
   const box = $("#mine");
-  const arr = myList().filter(m => m && m.token);
+  const arr = myList().filter(m => m && m.token && (m.t || "") === TREE_SLUG);
   if(!arr.length){ box.hidden = true; box.innerHTML = ""; return; }
   box.hidden = false;
   box.innerHTML = `<div class="mt">我在树上挂的话（${arr.length}）</div>` +
@@ -618,7 +775,7 @@ $("#send").addEventListener("click", async ()=>{
   try{
     const token = genToken();
     await submitMessage(nick, body, token);
-    const mine = myList(); mine.push({token, nickname:nick, body, at:Date.now()}); saveMy(mine);
+    const mine = myList(); mine.push({token, nickname:nick, body, at:Date.now(), t:TREE_SLUG}); saveMy(mine);
     $("#msg").value = "";
     renderMine(); loadNicks();
     toast("挂好了。到 25 号零点，它会自己亮出来 ✨", 3400);
@@ -636,7 +793,7 @@ async function loadNicks(){
     if(DEMO){
       nickList = DEMO_SEED.map(m => ({nickname:m.nickname}));
     }else{
-      const res = await fetch(SUPA_URL + "/rest/v1/message_nicks?select=nickname,created_at&order=created_at.asc", {
+      const res = await fetch(SUPA_URL + "/rest/v1/message_nicks?select=nickname,created_at&order=created_at.asc&" + treeFilter(), {
         headers:{"apikey":SUPA_KEY, "Authorization":"Bearer "+SUPA_KEY}
       });
       if(!res.ok) throw new Error("HTTP " + res.status);
@@ -657,7 +814,7 @@ async function loadMessages(){
     const arr = JSON.parse(localStorage.getItem("xmas_msgs")||"[]");
     return arr.concat(DEMO_SEED).map((m,i)=>({...m, _i:i}));
   }
-  const res = await fetch(SUPA_URL + "/rest/v1/messages?select=nickname,body,created_at&order=created_at.asc", {
+  const res = await fetch(SUPA_URL + "/rest/v1/message_public?select=nickname,body,created_at&order=created_at.asc&" + treeFilter(), {
     headers:{"apikey":SUPA_KEY, "Authorization":"Bearer "+SUPA_KEY}
   });
   if(!res.ok) throw new Error("读取失败 HTTP "+res.status);
@@ -725,9 +882,18 @@ resize();
 requestAnimationFrame(t=>{ last=t; snowLast=t; loop(t); });
 setInterval(tick, 200);
 tick();
-if(Date.now() >= revealTime) goReveal();
-renderMine();
-loadNicks();
+(async ()=>{
+  await initTree();
+  ready = true;
+  if(treeMissing) return;
+  renderMine();
+  await loadNicks();
+  if(sessionStorage.getItem("xmas_just_created")){
+    sessionStorage.removeItem("xmas_just_created");
+    toast("树开好啦！把网址发给朋友，他们就能往上面挂话 ✨", 5200);
+  }
+  if(Date.now() >= revealTime && !revealed) goReveal();
+})();
 </script>
 </body>
 </html>
