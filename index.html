@@ -77,6 +77,13 @@
   }
   #toast.on{opacity:1;transform:translate(-50%,0);}
 
+  /* 我的留言 */
+  #mine{margin-top:12px;padding-top:10px;border-top:1px solid rgba(150,190,255,.16);font-size:12px;color:var(--dim);}
+  #mine .mt{margin-bottom:6px;letter-spacing:.06em;}
+  #mine .mi{display:flex;align-items:center;gap:8px;padding:5px 0;}
+  #mine .mi .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);}
+  #mine .mi button{padding:5px 10px;font-size:12px;border-radius:8px;background:linear-gradient(135deg,#ffb08a,#ff7a7a);color:#2a0a0a;box-shadow:none;}
+
   /* 公布模式 */
   #revealUI{position:fixed;left:0;right:0;top:0;bottom:0;pointer-events:none;}
   .card{
@@ -125,9 +132,10 @@
     </div>
     <textarea id="msg" maxlength="200" placeholder="写一句想挂上去的话，200 字以内"></textarea>
     <div class="foot">
-      <span class="hint" id="hint">现在谁都看不到，25 号零点一起放出来</span>
+      <span class="hint" id="hint">名字先挂到树上，话要等 25 号零点才放出来</span>
       <button id="send">挂上去</button>
     </div>
+    <div id="mine" hidden></div>
   </div>
 </div>
 
@@ -169,60 +177,72 @@ const treeCv = $("#tree"), tctx = treeCv.getContext("2d");
 const snowCv = $("#snow"), sctx = snowCv.getContext("2d");
 let W=0, H=0, DPR=1, treeCX=0, treeCY=0, treeH=0, treeR=0;
 
-const TURNS = 13;        // 螺旋圈数
-const POINTS = 900;      // 树上粒子数
-const points = [];
+const TURNS   = 5;      // 每根光带绕塔几圈
+const STRANDS = 3;      // 光带条数（金 / 绿 / 冰蓝各一条）
+const GARLAND_DOTS = 200; // 每根光带上的灯珠（相邻连成光带）
+const CONE_DOTS = 360;  // 锥面里撑体积的碎星
+const STRAND_COLORS = [[255,214,140], [80,230,170], [140,200,255]];
+const garlands = [];    // [ [ {t,a,r,ph,c}, ... ], ... ]
+const coneDots = [];
 const ornaments = [];
+const trunkDots = [];
 const snow = [];
+let camD = 0, eyeY = 0; // 透视相机距离 / 投影缩放中心
 
 function buildTree(){
-  points.length = 0; ornaments.length = 0;
-  treeH = Math.min(H*0.62, W*0.78);
-  treeR = treeH*0.36;
+  garlands.length = 0; coneDots.length = 0; ornaments.length = 0; trunkDots.length = 0;
+  treeH = Math.min(H*0.58, W*0.72);
+  treeR = treeH*0.40;
   treeCX = W/2;
-  treeCY = H*0.94;        // 树底
+  treeCY = H*0.93;        // 树底
+  camD  = treeH*3.0;      // 相机到树轴的距离：越小透视越猛
+  eyeY  = treeCY - treeH*1.25;   // 视线略高于树梢 → 整棵树俯视一点，圈口成椭圆
   const top = treeCY - treeH;
 
-  for(let i=0;i<POINTS;i++){
-    const t = i/POINTS;                 // 0 顶 → 1 底
-    const y = top + t*treeH;
-    const r = treeR * t;
-    const a = t*TURNS*Math.PI*2 + (i%3)*0.12;
-    // 稍微往锥体里收一点，做出厚度
-    const rr = r * (0.82 + 0.18*Math.random());
-    points.push({
-      x: treeCX + Math.cos(a)*rr,
-      y: y + (Math.random()-0.5)*6,
-      z: Math.sin(a),                 // -1 后 → 1 前，用来做前后明暗
-      r: 1.1 + Math.random()*1.5,
+  // 光带：从树梢螺旋缠到底，一条金、一条绿、一条冰蓝
+  for(let s=0;s<STRANDS;s++){
+    const g = [];
+    const ph0 = s*(Math.PI*2/STRANDS);
+    const col = STRAND_COLORS[s % STRAND_COLORS.length];
+    for(let i=0;i<GARLAND_DOTS;i++){
+      const f = i/(GARLAND_DOTS-1);
+      g.push({
+        t: 0.015 + f*0.985,                          // 0 顶 → 1 底
+        a: ph0 + f*TURNS*Math.PI*2,
+        r: 1.7 + Math.random()*0.8,
+        ph: Math.random()*6.28,
+        c: col
+      });
+    }
+    garlands.push(g);
+  }
+
+  // 锥面上的碎星：撑出"面"的体积
+  for(let i=0;i<CONE_DOTS;i++){
+    coneDots.push({
+      t: Math.pow(Math.random(), 0.72),
+      a: Math.random()*Math.PI*2,
+      r: 0.7 + Math.random()*1.0,
       ph: Math.random()*6.28,
-      c: Math.random()<0.22 ? GOLD : (Math.random()<0.5?GREEN:ICE)
+      c: Math.random()<0.25 ? GOLD : (Math.random()<0.5 ? GREEN : ICE)
     });
   }
 
-  // 挂饰：大一点的亮点
-  for(let i=0;i<46;i++){
-    const t = 0.12 + Math.random()*0.85;
-    const y = top + t*treeH;
-    const r = treeR*t*0.95;
-    const a = Math.random()*Math.PI*2;
+  // 挂饰球
+  for(let i=0;i<36;i++){
     ornaments.push({
-      x: treeCX + Math.cos(a)*r,
-      y: y,
-      z: Math.sin(a),
-      r: 2.6 + Math.random()*2.2,
+      t: 0.12 + Math.random()*0.84,
+      a: Math.random()*Math.PI*2,
+      r: 3.0 + Math.random()*2.4,
       ph: Math.random()*6.28,
-      c: Math.random()<0.6?GOLD:[255,120,150]
+      c: Math.random()<0.6 ? GOLD : [255,120,150]
     });
   }
-
-  // 树顶星
-  points.push({star:true, x:treeCX, y:top-14, z:1, r:9, ph:0, c:GOLD});
 
   // 树干
   for(let i=0;i<26;i++){
-    points.push({trunk:true, x:treeCX+(Math.random()-0.5)*10, y:treeCY+i*1.6, z:Math.random()*2-1,
-                 r:2.2, ph:Math.random()*6.28, c:[120,95,70]});
+    trunkDots.push({x: treeCX + (Math.random()-0.5)*10, y: treeCY + i*1.6,
+                    r: 2.0, ph: Math.random()*6.28, c: [120,95,70]});
   }
 }
 
@@ -253,53 +273,210 @@ let spin = 0, last = 0, bloom = 0;   // bloom: 0 → 1 公布后整树亮起来
 
 function drawTree(now){
   const dt = Math.min((now-last)/1000, 0.05); last = now;
-  spin += dt*0.16;
+  spin += dt*0.13;
 
   tctx.clearRect(0,0,W,H);
 
-  // 树底光晕
+  // 树底光晕（竖的辉光）
   const g = tctx.createRadialGradient(treeCX, treeCY-treeH*0.35, 10, treeCX, treeCY-treeH*0.35, treeH*0.95);
   g.addColorStop(0, `rgba(60,140,210,${0.10+0.10*bloom})`);
   g.addColorStop(1, "rgba(8,14,28,0)");
   tctx.fillStyle = g;
   tctx.fillRect(0,0,W,H);
 
-  const all = points.concat(ornaments);
-  all.sort((p,q)=>p.z-q.z);         // 后面的先画
+  const top = treeCY - treeH;
 
-  for(const p of all){
-    // 绕竖轴旋转：只改变 x 与 z
-    const ang = spin;
-    const dx0 = p.x - treeCX;
-    const x = treeCX + dx0*Math.cos(ang) + (p.z||0)*treeR*0.34*Math.sin(ang);
-    const z = (p.z||0)*Math.cos(ang) - (dx0/treeR)*Math.sin(ang);
-    const depth = (z+1)/2;                        // 0 后 → 1 前
-    const tw = 0.55 + 0.45*Math.sin(now*0.0022 + p.ph);
-    const alpha = (0.28 + depth*0.72) * tw * (0.75 + 0.45*bloom);
-    const rad = p.r * (0.7 + depth*0.6) * (1 + 0.35*bloom);
+  // 树脚下的椭圆雪地光晕：给出"地面"的透视参照
+  tctx.save();
+  tctx.translate(treeCX, treeCY + treeH*0.015);
+  tctx.scale(1, 0.26);
+  const gr = tctx.createRadialGradient(0, 0, 4, 0, 0, treeR*2.1);
+  gr.addColorStop(0, `rgba(130,190,255,${0.30+0.16*bloom})`);
+  gr.addColorStop(0.45, `rgba(70,140,220,${0.13+0.08*bloom})`);
+  gr.addColorStop(1, "rgba(8,14,28,0)");
+  tctx.fillStyle = gr;
+  tctx.beginPath();
+  tctx.arc(0, 0, treeR*2.1, 0, 6.2832);
+  tctx.fill();
+  tctx.restore();
 
-    let c = p.c;
-    if(p.star){
-      tctx.save();
-      tctx.translate(x, p.y);
-      tctx.rotate(now*0.0004);
-      tctx.fillStyle = `rgba(255,225,150,${0.75+0.25*tw})`;
-      tctx.shadowColor = "rgba(255,210,120,.9)";
-      tctx.shadowBlur = 26 + 16*bloom;
-      starPath(tctx, 0, 0, 7+3*bloom, 3);
-      tctx.fill();
-      tctx.restore();
+  tctx.globalCompositeOperation = "lighter";
+  tctx.lineCap = "round";
+
+  // 树干
+  for(const d of trunkDots){
+    tctx.beginPath();
+    tctx.fillStyle = `rgba(${d.c[0]},${d.c[1]},${d.c[2]},0.5)`;
+    tctx.arc(d.x, d.y, d.r, 0, 6.2832);
+    tctx.fill();
+  }
+
+  // 收集所有元素，按前后排序：真透视，近大远小、前亮后暗
+  const items = [];
+  const proj = (t, a)=>{
+    const rr = treeR*t;
+    const x = Math.cos(a)*rr, z = Math.sin(a)*rr;
+    const y = top + t*treeH;
+    const s = camD/(camD - z);
+    return {z, s, sx: treeCX + x*s, sy: eyeY + (y-eyeY)*s};
+  };
+
+  // 光带：相邻灯珠连成一条可见的丝带（前粗亮、后细暗，绕过背面时自然被遮暗）
+  for(const strand of garlands){
+    let prev = null;
+    for(const p of strand){
+      const q = proj(p.t, p.a + spin);
+      items.push({kind:"g", z:q.z, s:q.s, sx:q.sx, sy:q.sy, p});
+      if(prev){
+        items.push({kind:"seg", z:(prev.z + q.z)*0.5, s:(prev.s + q.s)*0.5,
+                    x1:prev.sx, y1:prev.sy, x2:q.sx, y2:q.sy, c:p.c});
+      }
+      prev = q;
+    }
+  }
+  const pushCone = (list, kind)=>{
+    for(const p of list){
+      const q = proj(p.t, p.a + spin);
+      items.push({kind, z:q.z, s:q.s, sx:q.sx, sy:q.sy, p});
+    }
+  };
+  pushCone(coneDots, "c");
+  pushCone(ornaments, "o");
+  items.sort((p,q)=>p.z - q.z);      // 后面的先画
+
+  for(const it of items){
+    const depth = Math.max(0, Math.min(1, (it.z/treeR + 1)/2));   // 0 后 → 1 前
+
+    if(it.kind === "seg"){
+      const c = it.c;
+      const a = (0.035 + 0.965*Math.pow(depth, 2.0)) * (0.72 + 0.42*bloom);
+      const w = (0.8 + depth*2.2) * it.s * (1 + 0.35*bloom);
+      tctx.beginPath();
+      tctx.moveTo(it.x1, it.y1); tctx.lineTo(it.x2, it.y2);
+      tctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${Math.min(1, a*0.20)})`;
+      tctx.lineWidth = w*4.4;
+      tctx.stroke();
+      tctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${Math.min(1, a*0.92)})`;
+      tctx.lineWidth = w;
+      tctx.stroke();
       continue;
     }
 
+    const p = it.p;
+    const tw = 0.55 + 0.45*Math.sin(now*0.0022 + p.ph);
+    const c = p.c;
+
+    if(it.kind === "o"){
+      const alpha = Math.min(1, (0.12 + 0.88*Math.pow(depth, 1.3)) * (0.8 + 0.3*tw) * (0.85 + 0.4*bloom));
+      const rad = p.r * it.s * (0.55 + depth*0.65) * (1 + 0.25*bloom);
+      // 挂饰球：径向渐变球体（高光偏左上）
+      const rg = tctx.createRadialGradient(it.sx - rad*0.35, it.sy - rad*0.4, rad*0.06, it.sx, it.sy, rad);
+      rg.addColorStop(0, `rgba(255,255,255,${0.95*alpha})`);
+      rg.addColorStop(0.32, `rgba(${c[0]},${c[1]},${c[2]},${alpha})`);
+      rg.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0.05)`);
+      tctx.beginPath();
+      tctx.fillStyle = rg;
+      tctx.arc(it.sx, it.sy, rad, 0, 6.2832);
+      tctx.fill();
+      continue;
+    }
+
+    if(it.kind === "g"){
+      // 光带上的灯珠：白芯 + 彩色光晕
+      const alpha = Math.min(1, (0.08 + 0.92*Math.pow(depth, 1.6)) * tw * (0.8 + 0.4*bloom));
+      const rad = p.r * it.s * (0.55 + depth*0.75) * (1 + 0.3*bloom);
+      tctx.beginPath();
+      tctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha*0.85})`;
+      tctx.arc(it.sx, it.sy, rad, 0, 6.2832);
+      tctx.fill();
+      if(depth > 0.45){
+        tctx.beginPath();
+        tctx.fillStyle = `rgba(255,255,255,${alpha*0.75*depth})`;
+        tctx.arc(it.sx, it.sy, rad*0.45, 0, 6.2832);
+        tctx.fill();
+      }
+      continue;
+    }
+
+    // 锥面上的碎星：后暗前亮，撑体积
+    const alpha = Math.min(1, (0.04 + 0.5*Math.pow(depth, 1.8)) * tw * (0.8 + 0.45*bloom));
+    const rad = p.r * it.s * (0.55 + depth*0.55) * (1 + 0.3*bloom);
     tctx.beginPath();
     tctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
-    if(p.r>2 || depth>0.7){ tctx.shadowColor = `rgba(${c[0]},${c[1]},${c[2]},.7)`; tctx.shadowBlur = 10+14*bloom; }
-    else tctx.shadowBlur = 0;
-    tctx.arc(x, p.y, rad, 0, 6.2832);
+    tctx.arc(it.sx, it.sy, rad, 0, 6.2832);
     tctx.fill();
   }
-  tctx.shadowBlur = 0;
+
+  // 树顶星
+  {
+    const tw = 0.6 + 0.4*Math.sin(now*0.0022);
+    tctx.save();
+    tctx.translate(treeCX, top - 16);
+    tctx.rotate(now*0.0004);
+    tctx.fillStyle = `rgba(255,225,150,${0.75+0.25*tw})`;
+    tctx.shadowColor = "rgba(255,210,120,.9)";
+    tctx.shadowBlur = 26 + 16*bloom;
+    starPath(tctx, 0, 0, 9+3*bloom, 3);
+    tctx.fill();
+    tctx.restore();
+  }
+
+  tctx.globalCompositeOperation = "source-over";
+
+  drawNicks(now);
+}
+
+/* ---------- 树上挂昵称 ---------- */
+function drawNicks(now){
+  if(!nickList.length) return;
+  // 重名合并，匿名也算一个
+  const uniq = [], seen = new Map();
+  for(const m of nickList){
+    const name = (m && m.nickname && String(m.nickname).trim()) ? String(m.nickname).trim() : "匿名";
+    if(seen.has(name)){ seen.get(name).n++; continue; }
+    const o = {name, n:1}; seen.set(name, o); uniq.push(o);
+  }
+  const CAP = 14;
+  let tags = uniq;
+  if(uniq.length > CAP){
+    tags = [];
+    for(let i=0;i<CAP;i++) tags.push(uniq[Math.floor(i*uniq.length/CAP)]);
+  }
+  const top = treeCY - treeH;
+  const N = tags.length;
+  tctx.save();
+  tctx.textAlign = "center"; tctx.textBaseline = "middle";
+  tctx.font = "600 14px 'PingFang SC','Microsoft YaHei',system-ui,sans-serif";
+  for(let i=0;i<N;i++){
+    const label = tags[i].name + (tags[i].n > 1 ? " ×" + tags[i].n : "");
+    const f = N === 1 ? 0.45 : i/(N-1);
+    const t = 0.20 + f*0.52;
+    const y = top + t*treeH + Math.sin(now*0.0013 + i*1.7)*2.2;
+    const half = treeR * t * 0.94;
+    const j = Math.abs((Math.sin(i*127.1)*43758.5453) % 1);
+    const side = i%2 ? 1 : -1;
+    const x = treeCX + side * half * (0.58 + 0.42*j);
+    const tw = tctx.measureText(label).width;
+    const pw = Math.min(tw + 18, treeR*1.5), ph = 22;
+    const a = 0.82 + 0.18*Math.sin(now*0.002 + i*1.3);
+    tctx.globalAlpha = a;
+    // 小吊牌
+    tctx.beginPath();
+    if(tctx.roundRect) tctx.roundRect(x - pw/2, y - ph/2, pw, ph, 11);
+    else tctx.rect(x - pw/2, y - ph/2, pw, ph);
+    tctx.fillStyle = "rgba(8,14,28,.52)";
+    tctx.fill();
+    tctx.strokeStyle = "rgba(255,214,140,.34)";
+    tctx.lineWidth = 1;
+    tctx.stroke();
+    // 名字
+    tctx.shadowColor = "rgba(255,200,110,.6)";
+    tctx.shadowBlur = 8;
+    tctx.fillStyle = "rgba(255,228,168,.96)";
+    tctx.fillText(label, x, y + 0.5, pw - 10);
+    tctx.shadowBlur = 0;
+  }
+  tctx.restore();
 }
 
 function starPath(ctx, cx, cy, R, spikes){
@@ -357,7 +534,13 @@ function tick(){
 /* ============================================================
    提交留言
    ============================================================ */
-async function submitMessage(nick, body){
+function genToken(){
+  const a = new Uint8Array(16);
+  (crypto || window.msCrypto).getRandomValues(a);
+  return Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function submitMessage(nick, body, token){
   if(DEMO){
     const arr = JSON.parse(localStorage.getItem("xmas_msgs")||"[]");
     arr.push({nickname:nick, body, created_at:new Date().toISOString()});
@@ -372,9 +555,58 @@ async function submitMessage(nick, body){
       "Content-Type": "application/json",
       "Prefer": "return=minimal"
     },
-    body: JSON.stringify({nickname: nick || null, body})
+    body: JSON.stringify({nickname: nick || null, body, del_token: token})
   });
   if(!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0,120));
+}
+
+/* ---------- 我的留言（存在本机，凭删除码自己删） ---------- */
+const MINE_KEY = "xmas_mine_v1";
+function myList(){ try{ return JSON.parse(localStorage.getItem(MINE_KEY)||"[]"); }catch(e){ return []; } }
+function saveMy(a){ localStorage.setItem(MINE_KEY, JSON.stringify(a)); }
+
+function renderMine(){
+  const box = $("#mine");
+  const arr = myList().filter(m => m && m.token);
+  if(!arr.length){ box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="mt">我在树上挂的话（${arr.length}）</div>` +
+    arr.map((m,i)=>`<div class="mi"><span class="tx">${esc(m.body)}</span><button data-i="${i}">删掉</button></div>`).join("");
+  box.querySelectorAll("button").forEach(b=>{
+    b.addEventListener("click", async ()=>{
+      const idx = +b.dataset.i;
+      b.disabled = true; b.textContent = "删着呢…";
+      try{
+        const ok = await deleteMine(arr[idx].token);
+        const left = myList().filter(m => m && m.token !== arr[idx].token);
+        saveMy(left); renderMine(); loadNicks();
+        toast(ok ? "删掉了" : "这条已经不在树上了", 2600);
+      }catch(e){
+        b.disabled = false; b.textContent = "删掉";
+        toast("没删掉：" + e.message, 5000);
+      }
+    });
+  });
+}
+
+async function deleteMine(token){
+  if(DEMO){
+    const arr = JSON.parse(localStorage.getItem("xmas_msgs")||"[]");
+    arr.pop();
+    localStorage.setItem("xmas_msgs", JSON.stringify(arr));
+    return true;
+  }
+  const res = await fetch(SUPA_URL + "/rest/v1/rpc/delete_message", {
+    method:"POST",
+    headers:{
+      "apikey": SUPA_KEY,
+      "Authorization": "Bearer " + SUPA_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({p_token: token})
+  });
+  if(!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0,120));
+  return !!(await res.json());
 }
 
 $("#send").addEventListener("click", async ()=>{
@@ -384,8 +616,11 @@ $("#send").addEventListener("click", async ()=>{
   const btn = $("#send");
   btn.disabled = true; btn.textContent = "挂着…";
   try{
-    await submitMessage(nick, body);
+    const token = genToken();
+    await submitMessage(nick, body, token);
+    const mine = myList(); mine.push({token, nickname:nick, body, at:Date.now()}); saveMy(mine);
     $("#msg").value = "";
+    renderMine(); loadNicks();
     toast("挂好了。到 25 号零点，它会自己亮出来 ✨", 3400);
   }catch(e){
     toast("没挂上：" + e.message, 5000);
@@ -393,6 +628,26 @@ $("#send").addEventListener("click", async ()=>{
     btn.disabled = false; btn.textContent = "挂上去";
   }
 });
+
+/* ---------- 树上先挂昵称 ---------- */
+let nickList = [];
+async function loadNicks(){
+  try{
+    if(DEMO){
+      nickList = DEMO_SEED.map(m => ({nickname:m.nickname}));
+    }else{
+      const res = await fetch(SUPA_URL + "/rest/v1/message_nicks?select=nickname,created_at&order=created_at.asc", {
+        headers:{"apikey":SUPA_KEY, "Authorization":"Bearer "+SUPA_KEY}
+      });
+      if(!res.ok) throw new Error("HTTP " + res.status);
+      nickList = await res.json();
+    }
+  }catch(e){
+    console.warn("读取昵称失败", e);
+  }
+  const n = nickList.length;
+  if(!revealed) $("#hint").textContent = n ? `已经有 ${n} 条话挂在树上啦；话要等 25 号零点才放出来` : "名字先挂到树上，话要等 25 号零点才放出来";
+}
 
 /* ============================================================
    公布
@@ -471,6 +726,8 @@ requestAnimationFrame(t=>{ last=t; snowLast=t; loop(t); });
 setInterval(tick, 200);
 tick();
 if(Date.now() >= revealTime) goReveal();
+renderMine();
+loadNicks();
 </script>
 </body>
 </html>
