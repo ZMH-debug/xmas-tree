@@ -184,6 +184,7 @@
 <div id="treebar">
   <button id="btn-own" hidden>🌲 回我的树</button>
   <button id="btn-new">🌲 我也要一棵树</button>
+  <button id="btn-copy-url" title="把这棵树的网址复制下来，发给朋友就能往树上挂话">🔗 复制网址</button>
 </div>
 
 <div id="invite" hidden>
@@ -239,7 +240,17 @@ if(!SLUG_RE.test(TREE_SLUG)) TREE_SLUG = "";
 let tree = null;           // 当前这棵树 {id, slug}；没有 ?t= 时是默认那棵（否否的树）
 let treeMissing = false;
 const OWN_KEY = "xmas_my_tree_v1";
-const ownSlug = () => localStorage.getItem(OWN_KEY) || "";
+// 有的手机浏览器不让写 localStorage（隐私模式 / 内置浏览器），所以两边都记一份
+const ownSlug = () => {
+  let v = "";
+  try{ v = localStorage.getItem(OWN_KEY) || ""; }catch(e){}
+  if(!v){ try{ v = sessionStorage.getItem(OWN_KEY) || ""; }catch(e){} }
+  return v;
+};
+const rememberOwn = slug => {
+  try{ localStorage.setItem(OWN_KEY, slug); }catch(e){}
+  try{ sessionStorage.setItem(OWN_KEY, slug); }catch(e){}
+};
 const treeFilter = () => tree ? "tree_id=eq." + encodeURIComponent(tree.id) : "tree_id=is.null";
 
 async function fetchTree(slug){
@@ -268,7 +279,7 @@ async function createTree(code){
     });
     if(!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0,100));
     const r = await res.json();
-    if(r && r.ok){ localStorage.setItem(OWN_KEY, r.slug); return r.slug; }
+    if(r && r.ok){ rememberOwn(r.slug); return r.slug; }
     if(r && r.error === "slug_taken") continue;
     throw new Error((r && r.error) || "unknown");
   }
@@ -339,10 +350,30 @@ $("#invite-go").addEventListener("click", async ()=>{
     btn.disabled = false; btn.textContent = "开树";
   }
 });
+// 复制网址：先走 clipboard API，不行退回到选中一个隐藏 textarea，再不行把网址糊在提示条上
+async function copyText(text){
+  try{ if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(text); return true; } }catch(e){}
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+    document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if(ok) return true;
+  }catch(e){}
+  return false;
+}
+const treeUrl = () => location.origin + location.pathname + (TREE_SLUG ? "?t=" + TREE_SLUG : "");
+$("#btn-copy-url").addEventListener("click", async ()=>{
+  const url = treeUrl();
+  if(await copyText(url)) toast("网址复制好了，发给朋友就行 ✨", 2600);
+  else toast("没复制上，长按选中这个网址：" + url, 8000);
+});
 $("#btn-copy").addEventListener("click", async ()=>{
   const url = location.origin + location.pathname + "?t=" + TREE_SLUG;
-  try{ await navigator.clipboard.writeText(url); toast("链接复制好了，发给朋友吧 ✨", 2600); }
-  catch(e){ toast(url, 6000); }
+  if(await copyText(url)) toast("链接复制好了，发给朋友吧 ✨", 2600);
+  else toast(url, 8000);
 });
 
 /* ============================================================
