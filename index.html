@@ -347,25 +347,17 @@ let camD = 0, eyeY = 0; // 透视相机距离 / 投影缩放中心
 
 function buildTree(){
   garlands.length = 0; coneDots.length = 0; ornaments.length = 0; trunkDots.length = 0;
-  // 竖屏 / 窄屏（手机）：把树放进「倒计时」和「留言框」之间那块空档，别被留言框压住
-  const narrow = W < 620 || (W / Math.max(H,1)) < 0.78;
-  if(narrow){
-    const cdEl = $("#countdown"), wallEl = $("#wall");
-    const topY = cdEl ? cdEl.getBoundingClientRect().bottom + 10 : H*0.28;
-    let bottomY = (wallEl && !wallEl.classList.contains("hide"))
-      ? wallEl.getBoundingClientRect().top - 6 : H*0.88;
-    bottomY = Math.max(bottomY, topY + 140);
-    const avail = bottomY - topY;
-    treeH = Math.min(avail*0.94, W*1.05, H*0.5);
-    treeR = treeH*0.40;
-    treeCX = W/2;
-    treeCY = topY + avail*0.5 + treeH*0.5;   // 竖直居中在这块空档里
-  } else {
-    treeH = Math.min(H*0.58, W*0.72);
-    treeR = treeH*0.40;
-    treeCX = W/2;
-    treeCY = H*0.93;        // 树底
-  }
+  // 树放在「倒计时」「留言框」之间那块空档里，手机和电脑都贴着这块空档长，别留一大片空
+  const cdEl = $("#countdown"), wallEl = $("#wall");
+  const topY = (cdEl && cdEl.offsetParent !== null ? cdEl.getBoundingClientRect().bottom : H*0.20) + 40;
+  let bottomY = (wallEl && !wallEl.classList.contains("hide"))
+    ? wallEl.getBoundingClientRect().top - 2 : H*0.90;
+  bottomY = Math.max(bottomY, topY + 120);
+  const avail = bottomY - topY;
+  treeH = Math.min(avail, H*0.62, W*1.05);
+  treeR = treeH*0.40;
+  treeCX = W/2;
+  treeCY = topY + treeH;   // 树底贴着空档底，树梢贴着倒计时
   camD  = treeH*3.0;      // 相机到树轴的距离：越小透视越猛
   eyeY  = treeCY - treeH*1.25;   // 视线略高于树梢 → 整棵树俯视一点，圈口成椭圆
   const top = treeCY - treeH;
